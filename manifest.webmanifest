@@ -1,11 +1,18 @@
 {
   "name": "Prep Waage",
   "short_name": "Prep Waage",
+  "description": "Rohgewicht notieren, Kochgewicht eintragen, Portionen genau abwiegen.",
+  "lang": "de",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eef2ef",
-  "theme_color": "#eef2ef",
-  "lang": "de",
-  "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}]
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "icon.png?v=5",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }
