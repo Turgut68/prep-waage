@@ -106,7 +106,12 @@ main{max-width:560px;margin:0 auto;
 .w:only-of-type b{font-size:60px}
 .w i{font-style:normal;font-size:24px;letter-spacing:-.02em;font-weight:600}
 .ct{font-size:15px;font-weight:500}
-.none{opacity:.42}
+.none>:is(.nm,b){opacity:.42}
+.teil{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;max-width:144px;margin:8px 0 5px}
+.teil button{width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.1);display:grid;place-items:center;transition:transform 140ms var(--out),background-color 140ms}
+.teil button:active{transform:scale(.94);background:rgba(0,0,0,.2)}
+.teil button:disabled{opacity:.35;transform:none}
+.teil output{text-align:center;font-size:24px;font-weight:700;letter-spacing:-.02em}
 .slab>p{font-size:15px;font-weight:500;text-wrap:pretty}
 
 /* Einkauf */
@@ -196,10 +201,10 @@ nav button:active:not([aria-current]){color:var(--ink)}
 #photo small{display:block;color:#9d9da3;font-size:15px}
 #photo b{font-weight:600}
 
-@media (hover:hover) and (pointer:fine){.soft:hover,.round:hover:not(:disabled),.take:hover{background:var(--press)}nav button:hover:not([aria-current]){color:var(--ink)}}
+@media (hover:hover) and (pointer:fine){.soft:hover,.round:hover:not(:disabled),.take:hover{background:var(--press)}.teil button:hover:not(:disabled){background:rgba(0,0,0,.16)}nav button:hover:not([aria-current]){color:var(--ink)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (prefers-reduced-transparency:reduce){nav{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}}
-@media (max-width:359px){.w b{font-size:38px}nav button{padding:0 12px;font-size:15px}.plan{grid-template-columns:minmax(0,1fr) 62px 84px 36px;gap:6px}}
+@media (max-width:359px){.w b{font-size:38px}.slab>*{padding:0 10px}.teil{grid-template-columns:42px minmax(0,1fr) 42px}.teil button{width:42px}.teil output{font-size:21px}nav button{padding:0 12px;font-size:15px}.plan{grid-template-columns:minmax(0,1fr) 62px 84px 36px;gap:6px}}
 </style>
 </head>
 <body>
@@ -240,18 +245,32 @@ const portionen = n => n === 1 ? "1 Portion" : n + " Portionen";
 const bedarf = gs => gs.reduce((s, x) => s + x.n * x.w, 0);
 
 /* Verteilt H Gramm roh der Reihe nach auf ganze Portionen. Es wird nie gleichmäßig verteilt,
-   was übrig bleibt, steht in rest. */
-function aufteilen(gs, H) {
+   was übrig bleibt, steht in rest.
+   wunsch: von Hand verschobene Portionen [{ id, n }], die letzte Änderung zuerst. Sie gelten nur,
+   wenn es nicht für alle reicht. Die letzte Änderung gilt genau, alle anderen bekommen, was dann noch geht. */
+function aufteilen(gs, H, wunsch = []) {
   const N = bedarf(gs), total = gs.reduce((s, x) => s + x.n, 0);
-  let rest = H, next = null;
-  const full = gs.map(x => {
-    const k = Math.min(x.n, Math.floor(rest / x.w + 1e-9));
-    rest = Math.max(0, rest - k * x.w);
-    if (k < x.n && !next) next = x;
-    return k;
-  });
-  const done = full.reduce((s, k) => s + k, 0);
-  if (next) return { state: "short", N, H, total, done, full, rest, next, missing: next.w - rest, extras: [] };
+  const verteilen = w => {
+    const full = gs.map(() => 0); let rest = H;
+    const nimm = (i, bis) => {
+      const k = Math.max(0, Math.min(Math.min(bis, gs[i].n) - full[i], Math.floor(rest / gs[i].w + 1e-9)));
+      full[i] += k; rest = Math.max(0, rest - k * gs[i].w);
+    };
+    w.forEach(x => nimm(x.i, x.n));
+    gs.forEach((x, i) => { if (!w.some(y => y.i === i)) nimm(i, x.n); });
+    w.slice(1).forEach(x => nimm(x.i, Infinity));
+    return { full, rest, done: full.reduce((s, k) => s + k, 0) };
+  };
+  let v = verteilen([]);
+  if (v.done < total && wunsch.length)
+    v = verteilen(wunsch.map(x => ({ i: gs.findIndex(g => g.id === x.id), n: x.n })).filter(x => x.i >= 0));
+  const { full, rest, done } = v;
+  if (done < total) {
+    /* Für wen die nächste Portion fehlt. null, wenn der Rest noch für eine reicht, die jemand abgegeben hat. */
+    const offen = gs.filter((x, i) => full[i] < x.n), next = offen.some(x => x.w <= rest + 1e-9) ? null : offen[0];
+    return { state: "short", N, H, total, done, full, rest, next, missing: next ? next.w - rest : 0, extras: [],
+      max: gs.map(x => Math.min(x.n, Math.floor(H / x.w + 1e-9))) };
+  }
   const extras = [...new Set(gs.map(x => x.w))].sort((a, b) => b - a)
     .map(w => ({ w, k: Math.floor(rest / w + 1e-9) })).filter(e => e.k > 0);
   return { state: rest >= .5 ? "over" : "exact", N, H, total, done, full, rest, extras };
@@ -284,6 +303,7 @@ function satzGekocht(c, r, wer) {
   const join = (...t) => t.filter(Boolean).join(" ");
   if (c.state === "exact") return "";
   if (c.state === "short") {
+    if (!c.next) return join(`${c.done} von ${portionen(c.total)} verteilt.`, uebrig(c.rest));
     const name = wer(c.next);
     return join(`Reicht für ${c.done} von ${portionen(c.total)}.`,
       `Für die nächste${name ? ` (${name})` : ""} fehlen ${fmt(Math.max(1, c.missing))} g roh.`, uebrig(c.rest));
@@ -344,7 +364,8 @@ function sauber(d) {
   }));
   const wk = obj(d.week), cook = {}, left = {}, menge = {};
   for (const [k, e] of Object.entries(obj(wk.cook))) if (e && /^[\w-]+:[\w-]+$/.test(k))
-    cook[k] = { raw: String(e.raw ?? ""), cooked: String(e.cooked ?? ""), rawAt: +e.rawAt || 0, cookedAt: +e.cookedAt || 0, photo: +e.photo || 0 };
+    cook[k] = { raw: String(e.raw ?? ""), cooked: String(e.cooked ?? ""), rawAt: +e.rawAt || 0, cookedAt: +e.cookedAt || 0, photo: +e.photo || 0,
+      teil: (Array.isArray(e.teil) ? e.teil : []).filter(Boolean).slice(0, 20).map(x => ({ id: id(x.id), n: Math.max(0, Math.floor(+x.n || 0)) })) };
   for (const [k, g] of Object.entries(obj(wk.left))) for (const [gid, n] of Object.entries(obj(g)))
     if (+n > 0) (left[id(k)] ??= {})[id(gid)] = Math.floor(+n);
   for (const [k, r] of Object.entries(obj(d.yield))) if (+r > 0 && Number.isFinite(+r)) menge[id(k)] = +r;
@@ -384,7 +405,7 @@ const mitNamen = () => zuZweit() && S.who === "all";
 const nameVon = id => S.persons.find(p => p.id === id)?.name.trim() || "Ohne Name";
 const titel = p => p.name.trim() || "Ohne Name";
 const schluessel = pid => S.who + ":" + pid;
-const eintrag = pid => S.week.cook[schluessel(pid)] ??= { raw: "", cooked: "", rawAt: 0, cookedAt: 0, photo: 0 };
+const eintrag = pid => S.week.cook[schluessel(pid)] ??= { raw: "", cooked: "", rawAt: 0, cookedAt: 0, photo: 0, teil: [] };
 const liesEintrag = pid => S.week.cook[schluessel(pid)] || { raw: "", cooked: "", photo: 0 };
 
 /* Portionsgrößen eines Produkts: l sind Reste, n muss noch gekocht werden */
@@ -447,12 +468,17 @@ function kochen() {
 function ergebnis(p, gs, e) {
   const H = num(e.raw), C = num(e.cooked), frisch = gs.filter(x => x.n);
   if (!(H > 0)) return C > 0 ? '<p class="hint">Das Rohgewicht fehlt noch.</p>' : e.photo ? '<p class="hint">Foto gespeichert. Trag das Gewicht ein, wenn du Zeit hast.</p>' : "";
-  const c = aufteilen(frisch, H);
+  const c = aufteilen(frisch, H, e.teil);
   if (!(C > 0)) return `<p class="hint">${fest(satzRoh(c))}</p>`;
   const r = C / H, satz = satzGekocht(c, r, x => mitNamen() ? esc(nameVon(x.pid)) : "");
+  /* Reicht es nicht für alle, lassen sich Portionen zwischen den Personen verschieben */
+  const teilbar = c.state === "short" && frisch.length > 1;
   return `<div class="slab">${frisch.map((x, i) => {
     const k = c.full[i], wer = mitNamen() ? esc(nameVon(x.pid)) : frisch.length > 1 ? fmt(x.w) + " g roh" : "";
-    return `<div class="w ${k ? "" : "none"}">${wer ? `<span class="nm">${wer}</span>` : ""}<b>${fmt(x.w * r)}<i> g</i></b><span class="ct">${k < x.n ? k + " von " : ""}${portionen(x.n)}</span></div>`;
+    const knopf = (um, geht) => `<button data-act="schieben" data-g="${x.id}" data-um="${um}" aria-label="${um > 0 ? "Eine Portion mehr" : "Eine Portion weniger"}, ${wer}" ${geht ? "" : "disabled"}>${um > 0 ? icon.plus : icon.minus}</button>`;
+    const zahl = teilbar ? `<span class="teil">${knopf(-1, k > 0)}<output>${k}</output>${knopf(1, k < c.max[i])}</span><span class="ct">von ${portionen(x.n)}</span>`
+      : `<span class="ct">${k < x.n ? k + " von " : ""}${portionen(x.n)}</span>`;
+    return `<div class="w ${k ? "" : "none"}">${wer ? `<span class="nm">${wer}</span>` : ""}<b>${fmt(x.w * r)}<i> g</i></b>${zahl}</div>`;
   }).join("")}${satz ? `<p>${fest(satz)}</p>` : ""}</div>`;
 }
 function einkauf() {
@@ -618,7 +644,9 @@ function rechnenZeigen(pid) {
   const out = $(".out", a), gs = groessen(p), e = liesEintrag(pid), neu = ergebnis(p, gs, e), hatte = !!$(".slab", out);
   const fokus = document.activeElement?.id === "raw-" + pid && !e.raw;
   const html = fokus ? `<button class="take" data-act="genau">Genau ${fmt(bedarf(gs))} g</button>` : neu;
+  const f = document.activeElement?.closest?.("[data-um]"), wo = f && out.contains(f) ? `[data-g="${f.dataset.g}"][data-um="${f.dataset.um}"]` : "";
   if (out.innerHTML !== html) out.innerHTML = html;
+  if (wo) $(wo, out)?.focus();
   const slab = $(".slab", out);
   if (slab && !hatte && slab.animate && !matchMedia("(prefers-reduced-motion:reduce)").matches)
     slab.animate([{ opacity: 0, transform: "scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.23,1,.32,1)" });
@@ -698,6 +726,11 @@ const tun = {
   plus: b => zaehlen(b, 1), minus: b => zaehlen(b, -1),
   art(b) { reste.art = b.value; zeigen(); $(`.seg [value="${b.value}"]`).focus(); },
   foto(b) { const pid = b.closest(".item").dataset.p, bild = liesEintrag(pid).photo && Fotos.mem[fotoKey(pid)]; bild ? fotoAnsehen(pid, bild) : fotografieren(pid); },
+  schieben(b) {
+    const pid = b.closest(".item").dataset.p, gs = groessen(S.products.find(x => x.id === pid)).filter(x => x.n), e = eintrag(pid);
+    const i = gs.findIndex(x => x.id === b.dataset.g), n = aufteilen(gs, num(e.raw), e.teil).full[i] + +b.dataset.um;
+    e.teil = [{ id: b.dataset.g, n }, ...(e.teil || []).filter(x => x.id !== b.dataset.g)]; sichern(); rechnenZeigen(pid);
+  },
   genau(b) {
     const pid = b.closest(".item").dataset.p, i = $("#raw-" + pid), N = bedarf(groessen(S.products.find(x => x.id === pid)));
     i.value = String(N).replace(".", ","); i.dispatchEvent(new Event("input", { bubbles: true })); i.blur();
