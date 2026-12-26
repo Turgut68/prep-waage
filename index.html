@@ -414,6 +414,9 @@ function groessen(p, alle = false, left = S.week.left) {
   return p.groups.filter(x => x.count > 0 && x.w > 0 && (alle || S.who === "all" || x.pid === S.who))
     .map(x => { const l = Math.min(x.count, da[x.id] || 0); return { ...x, l, n: x.count - l }; });
 }
+/* Für die Anzeige: Jede Person steht bei allen Produkten an derselben Stelle.
+   Verteilt wird weiter in der Reihenfolge der Einstellungen, i merkt sich den Platz darin. */
+const nachPerson = gs => gs.map((x, i) => ({ ...x, i, platz: S.persons.findIndex(p => p.id === x.pid) })).sort((a, b) => a.platz - b.platz || a.i - b.i);
 const sichtbar = () => S.products.map(p => ({ p, gs: groessen(p) })).filter(o => o.gs.length);
 const gewogen = () => Object.values(S.week.cook).some(e => e.raw || e.cooked || e.photo);
 const vorbei = () => gewogen() && Date.now() - S.week.at > 2 * TAG;
@@ -429,7 +432,7 @@ function ausbeute(pid) {
   return H ? C / H : S.yield[pid] || 0;
 }
 function resteText(p, gs) {
-  const l = gs.filter(x => x.l); if (!l.length) return "";
+  const l = nachPerson(gs).filter(x => x.l); if (!l.length) return "";
   const summe = l.reduce((s, x) => s + x.l, 0);
   if (!mitNamen()) return `Noch da: ${portionen(summe)}`;
   const mehr = pid => gs.filter(x => x.pid === pid).length > 1;
@@ -467,16 +470,16 @@ function kochen() {
 }
 function ergebnis(p, gs, e) {
   const H = num(e.raw), C = num(e.cooked), frisch = gs.filter(x => x.n);
-  if (!(H > 0)) return C > 0 ? '<p class="hint">Das Rohgewicht fehlt noch.</p>' : e.photo ? '<p class="hint">Foto gespeichert. Trag das Gewicht ein, wenn du Zeit hast.</p>' : "";
+  if (!(H > 0)) return C > 0 ? '<p class="hint">Das Rohgewicht fehlt noch.</p>' : e.photo && Fotos.mem[fotoKey(p.id)] ? '<p class="hint">Foto gespeichert. Trag das Gewicht ein, wenn du Zeit hast.</p>' : "";
   const c = aufteilen(frisch, H, e.teil);
   if (!(C > 0)) return `<p class="hint">${fest(satzRoh(c))}</p>`;
   const r = C / H, satz = satzGekocht(c, r, x => mitNamen() ? esc(nameVon(x.pid)) : "");
   /* Reicht es nicht für alle, lassen sich Portionen zwischen den Personen verschieben */
   const teilbar = c.state === "short" && frisch.length > 1;
-  return `<div class="slab">${frisch.map((x, i) => {
-    const k = c.full[i], wer = mitNamen() ? esc(nameVon(x.pid)) : frisch.length > 1 ? fmt(x.w) + " g roh" : "";
+  return `<div class="slab">${nachPerson(frisch).map(x => {
+    const k = c.full[x.i], wer = mitNamen() ? esc(nameVon(x.pid)) : frisch.length > 1 ? fmt(x.w) + " g roh" : "";
     const knopf = (um, geht) => `<button data-act="schieben" data-g="${x.id}" data-um="${um}" aria-label="${um > 0 ? "Eine Portion mehr" : "Eine Portion weniger"}, ${wer}" ${geht ? "" : "disabled"}>${um > 0 ? icon.plus : icon.minus}</button>`;
-    const zahl = teilbar ? `<span class="teil">${knopf(-1, k > 0)}<output>${k}</output>${knopf(1, k < c.max[i])}</span><span class="ct">von ${portionen(x.n)}</span>`
+    const zahl = teilbar ? `<span class="teil">${knopf(-1, k > 0)}<output>${k}</output>${knopf(1, k < c.max[x.i])}</span><span class="ct">von ${portionen(x.n)}</span>`
       : `<span class="ct">${k < x.n ? k + " von " : ""}${portionen(x.n)}</span>`;
     return `<div class="w ${k ? "" : "none"}">${wer ? `<span class="nm">${wer}</span>` : ""}<b>${fmt(x.w * r)}<i> g</i></b>${zahl}</div>`;
   }).join("")}${satz ? `<p>${fest(satz)}</p>` : ""}</div>`;
@@ -497,7 +500,7 @@ function resteSeite() {
     <div class="top"><h1 tabindex="-1">Was ist noch übrig?</h1></div>
     <p class="lead">Was ihr vom letzten Mal noch esst, müsst ihr nicht neu kaufen und kochen.${reste.neu ? " Gewichte und Haken beginnen danach von vorn." : ""}</p>${wahl}
     ${g ? l.map(({ p }) => `<div class="step left-g" data-p="${p.id}"><div><label for="lose-${p.id}">${esc(titel(p))}</label><small class="macht">${fest(esc(grammText(p)))}</small></div>${reste.r[p.id] ? `<span class="gram"><input id="lose-${p.id}" data-lose type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0" value="${esc(reste.gramm[p.id] || "")}"><span>g</span></span>` : ""}</div>`).join("")
-    : l.map(({ p, gs }) => `<section class="left" data-p="${p.id}"><h2>${esc(titel(p))}</h2>${gs.map(x => {
+    : l.map(({ p, gs }) => `<section class="left" data-p="${p.id}"><h2>${esc(titel(p))}</h2>${nachPerson(gs).map(x => {
       const gross = `${fmt(x.w)} g roh`, gar = reste.r[p.id] ? `${fmt(x.w * reste.r[p.id])} g gekocht` : "";
       return `<div class="step" data-g="${x.id}"><div>${zuZweit() ? esc(nameVon(x.pid)) : gross}<small>${gar || (zuZweit() ? gross : "")}</small></div>
         <div class="count"><button class="round" data-act="minus" aria-label="Eine Portion weniger" ${x.l ? "" : "disabled"}>${icon.minus}</button><output aria-live="polite">${x.l}</output><button class="round" data-act="plus" aria-label="Eine Portion mehr" ${x.l < x.count ? "" : "disabled"}>${icon.plus}</button></div></div>`;
@@ -509,7 +512,7 @@ function grammText(p) {
   const L = num(reste.gramm[p.id]); if (!(L > 0)) return "Gekocht, alles zusammen";
   const gs = groessen(p, true), q = ausGramm(gs.map(x => ({ n: x.count, w: x.w })), L, reste.r[p.id]), k = q.n.reduce((a, b) => a + b, 0);
   if (!k) return "Reicht für keine ganze Portion";
-  const wer = zuZweit() ? gs.map((x, i) => q.n[i] ? `${q.n[i]} × ${nameVon(x.pid)}` : "").filter(Boolean).join(", ") : portionen(k);
+  const wer = zuZweit() ? nachPerson(gs).map(x => q.n[x.i] ? `${q.n[x.i]} × ${nameVon(x.pid)}` : "").filter(Boolean).join(", ") : portionen(k);
   return `Macht ${wer}` + (Math.round(q.rest) ? `. ${fmt(q.rest)} g bleiben übrig` : "");
 }
 function einstellungen() {
@@ -593,7 +596,7 @@ const Fotos = {
   zeigen() {
     $$("img[data-foto]").forEach(async i => {
       const b = await this.holen(i.dataset.foto), k = i.closest(".cam");
-      if (b) i.src = b; else if (k) { k.innerHTML = icon.kamera; k.setAttribute("aria-label", "Waage fotografieren"); }
+      if (b) { i.src = b; if (k) rechnenZeigen(i.closest(".item").dataset.p); } else if (k) { k.innerHTML = icon.kamera; k.setAttribute("aria-label", "Waage fotografieren"); }
     });
   },
   /* Räumt beim Start gelöschte Fotos und Fotos vergangener Wochen weg */
@@ -608,7 +611,7 @@ const Fotos = {
 async function verkleinern(datei) {
   const url = URL.createObjectURL(datei);
   try {
-    const i = new Image(); i.src = url; await i.decode();
+    const i = new Image(); await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = url; });
     const f = Math.min(1, 1400 / Math.max(i.naturalWidth, i.naturalHeight)), c = document.createElement("canvas");
     c.width = Math.round(i.naturalWidth * f); c.height = Math.round(i.naturalHeight * f);
     c.getContext("2d").drawImage(i, 0, 0, c.width, c.height);
@@ -662,8 +665,8 @@ M.addEventListener("input", ev => {
   if (i.dataset.k) {
     const pid = i.closest(".item").dataset.p, e = eintrag(pid), jetzt = Date.now();
     e[i.dataset.k] = i.value; e[i.dataset.k + "At"] = jetzt; feldZeigen(i, i.value);
-    /* Neues Rohgewicht an einem anderen Tag: das alte Kochgewicht gehört nicht mehr dazu */
-    if (i.dataset.k === "raw" && e.cooked && jetzt - (e.cookedAt || 0) > TAG / 2) { e.cooked = ""; feldZeigen($("#cooked-" + pid), ""); }
+    /* Neues Rohgewicht an einem anderen Tag: Kochgewicht und Verschiebung von damals gehören nicht mehr dazu */
+    if (i.dataset.k === "raw" && e.cooked && jetzt - (e.cookedAt || 0) > TAG / 2) { e.cooked = ""; e.teil = []; feldZeigen($("#cooked-" + pid), ""); }
     S.week.at = jetzt; sichern(); rechnenZeigen(pid);
   } else if (i.dataset.lose !== undefined) {
     const z = i.closest(".step"), p = S.products.find(x => x.id === z.dataset.p); reste.gramm[p.id] = i.value;

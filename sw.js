@@ -11,12 +11,14 @@ self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith("prepwaage-") && k !== LAGER).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
-  const r = e.request;
-  if (r.method !== "GET" || !r.url.startsWith(self.registration.scope)) return;
-  const pfad = new URL(r.url).pathname, wurzel = new URL(self.registration.scope).pathname;
-  const seite = r.mode === "navigate" && (pfad === wurzel || pfad === wurzel + "index.html"), ziel = seite ? "./" : r;
+  const r = e.request, basis = self.registration.scope;
+  if (r.method !== "GET" || !r.url.startsWith(basis)) return;
+  const name = new URL(r.url).pathname.slice(new URL(basis).pathname.length);
+  const seite = r.mode === "navigate" && (name === "" || name === "index.html"), ziel = seite ? "./" : name;
+  /* Alles, was nicht zur App gehört, geht am Lager vorbei */
+  if (!DATEIEN.includes(ziel)) return;
   e.respondWith((async () => {
-    const lager = await caches.open(LAGER), alt = await lager.match(ziel, { ignoreSearch: true });
+    const lager = await caches.open(LAGER), alt = await lager.match(ziel);
     const netz = fetch(seite ? new Request(r.url, { cache: "no-cache" }) : r).then(a => { if (a.ok) lager.put(ziel, a.clone()); return a; });
     if (!alt) return netz;
     netz.catch(() => { });
